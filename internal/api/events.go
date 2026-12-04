@@ -13,12 +13,13 @@ const (
 )
 
 type userEvent struct {
-	Type string `json:"type"`
-	Data user   `json:"data"`
+	Type     string    `json:"type"`
+	Data     user      `json:"data"`
+	Webhooks []webhook `json:"webhooks,omitempty"`
 }
 
-func insertOutbox(ctx context.Context, tx *sql.Tx, eventType string, u user) error {
-	body, err := json.Marshal(userEvent{Type: eventType, Data: u})
+func insertOutbox(ctx context.Context, tx *sql.Tx, eventType string, u user, hooks []webhook) error {
+	body, err := json.Marshal(userEvent{Type: eventType, Data: u, Webhooks: hooks})
 	if err != nil {
 		return err
 	}

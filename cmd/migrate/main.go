@@ -20,7 +20,11 @@ func main() {
 		direction = os.Args[1]
 	}
 	if direction != "up" && direction != "down" {
-		log.Fatal("usage: go run ./cmd/migrate [up|down]")
+		log.Fatal("usage: go run ./cmd/migrate [up|down] [app|delivery]")
+	}
+	only := ""
+	if len(os.Args) > 2 {
+		only = os.Args[2]
 	}
 
 	targets := []struct {
@@ -29,8 +33,14 @@ func main() {
 		dir  string
 	}{
 		{"app", sqlite.AppPath, filepath.Join("db", "app", "migrations")},
+		{"delivery", sqlite.DeliveryPath, filepath.Join("db", "delivery", "migrations")},
 	}
+	matched := false
 	for _, target := range targets {
+		if only != "" && target.name != only {
+			continue
+		}
+		matched = true
 		dbPath, err := target.path()
 		if err != nil {
 			log.Fatal(err)
@@ -44,6 +54,9 @@ func main() {
 			log.Fatal(err)
 		}
 		log.Printf("%s database %s at version %d (dirty=%v)", target.name, dbPath, version, dirty)
+	}
+	if !matched {
+		log.Fatalf("unknown database %q", only)
 	}
 }
 

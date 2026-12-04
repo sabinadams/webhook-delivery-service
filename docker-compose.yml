@@ -1,7 +1,7 @@
 # SQLite has no server process. app-db and delivery-db create the database
 # files. The app service migrates data/app/app.db and serves the API.
 #   ./data/app/app.db             app, including event_outbox
-#   ./data/delivery/delivery.db   delivery-worker
+#   ./data/delivery/delivery.db   delivery queue filled by the outbox relay
 # NATS JetStream (nats://localhost:4222) is the bus between them.
 
 x-sqlite: &sqlite
@@ -51,6 +51,30 @@ services:
       DB_FILE: /data/delivery.db
     volumes:
       - ./data/delivery:/data
+    healthcheck:
+      test: ["CMD", "sqlite3", "/data/delivery.db", "SELECT 1"]
+      interval: 2s
+      timeout: 2s
+      retries: 20
+      start_period: 5s
+
+  outbox-relay:
+    build: .
+    restart: unless-stopped
+    entrypoint: ["sh", "-c", "migrate up delivery && exec relay"]
+    environment:
+      APP_DB: /data/app/app.db
+      DELIVERY_DB: /data/delivery/delivery.db
+      OUTBOX_CHUNK: "100"
+      OUTBOX_POLL_INTERVAL: 1s
+    volumes:
+      - ./data/app:/data/app
+      - ./data/delivery:/data/delivery
+    depends_on:
+      app-db:
+        condition: service_healthy
+      delivery-db:
+        condition: service_healthy
 
   nats:
     image: nats:2-alpine

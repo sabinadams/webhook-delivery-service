@@ -92,10 +92,20 @@ func TestUsersAndWebhooks(t *testing.T) {
 	}
 	assertOutbox(t, db, api.UserUpdated, updated)
 
+	missingEvents := request[errorBody](t, h, http.MethodPost, "/webhooks", map[string]any{
+		"user_id": created.ID,
+		"url":     "https://example.com/hooks/orders",
+		"secret":  "topsecret",
+	}, http.StatusBadRequest)
+	if missingEvents.Error != "events is required" {
+		t.Fatalf("missing events = %+v", missingEvents)
+	}
+
 	hook := request[webhook](t, h, http.MethodPost, "/webhooks", map[string]any{
 		"user_id": created.ID,
 		"url":     "https://example.com/hooks/orders",
 		"secret":  "topsecret",
+		"events":  []string{"user.deleted", "user.created"},
 	}, http.StatusCreated)
 	if hook.UserID != created.ID || hook.URL != "https://example.com/hooks/orders" || hook.Secret != "topsecret" {
 		t.Fatalf("created webhook = %+v", hook)
@@ -105,6 +115,7 @@ func TestUsersAndWebhooks(t *testing.T) {
 		"user_id": 99,
 		"url":     "https://example.com/hooks/missing",
 		"secret":  "topsecret",
+		"events":  []string{"user.created"},
 	}, http.StatusBadRequest)
 	if orphan.Error != "user not found" {
 		t.Fatalf("orphan webhook = %+v", orphan)
@@ -124,6 +135,7 @@ func TestUsersAndWebhooks(t *testing.T) {
 		"user_id": created.ID,
 		"url":     "https://example.com/hooks/billing",
 		"secret":  "newsecret",
+		"events":  []string{"user.updated"},
 	}, http.StatusOK)
 	if changed.URL != "https://example.com/hooks/billing" || changed.Secret != "newsecret" || changed.CreatedAt != hook.CreatedAt {
 		t.Fatalf("updated webhook = %+v", changed)
@@ -136,6 +148,7 @@ func TestUsersAndWebhooks(t *testing.T) {
 		"user_id": created.ID,
 		"url":     "https://example.com/hooks/orders",
 		"secret":  "topsecret",
+		"events":  []string{"user.deleted"},
 	}, http.StatusCreated)
 
 	if got := outboxCount(t, db); got != 2 {

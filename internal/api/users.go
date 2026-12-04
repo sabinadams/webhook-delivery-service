@@ -114,12 +114,39 @@ func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if _, ok := s.changeUser(w, r, UserDeleted, func(tx *sql.Tx) (user, error) {
-		return scanUser(tx.QueryRowContext(r.Context(), `
-			DELETE FROM users WHERE id = ?
-			RETURNING id, email, created_at
-		`, id))
-	}); !ok {
+	tx, err := s.db.BeginTx(r.Context(), nil)
+	if err != nil {
+		s.writeDBError(w, err)
+		return
+	}
+	defer tx.Rollback()
+
+	// Read webhooks before the delete. The foreign key removes them in this
+	// same transaction, and the relay still needs them to enqueue deliveries.
+	hooks, err := webhooksForEvent(r.Context(), tx, id, UserDeleted)
+	if err != nil {
+		s.writeDBError(w, err)
+		return
+	}
+	u, err := scanUser(tx.QueryRowContext(r.Context(), `
+		DELETE FROM users WHERE id = ?
+		RETURNING id, email, created_at
+	`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "user not found")
+		return
+	}
+	if err != nil {
+		s.writeDBError(w, err)
+		return
+	}
+	if err := insertOutbox(r.Context(), tx, UserDeleted, u, hooks); err != nil {
+		log.Printf("outbox %s: %v", UserDeleted, err)
+		writeError(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		s.writeDBError(w, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -142,7 +169,7 @@ func (s *Server) changeUser(w http.ResponseWriter, r *http.Request, eventType st
 		s.writeDBError(w, err)
 		return user{}, false
 	}
-	if err := insertOutbox(r.Context(), tx, eventType, u); err != nil {
+	if err := insertOutbox(r.Context(), tx, eventType, u, nil); err != nil {
 		log.Printf("outbox %s: %v", eventType, err)
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return user{}, false

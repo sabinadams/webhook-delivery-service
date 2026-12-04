@@ -71,19 +71,20 @@ A webhook is:
   "user_id": 1,
   "url": "https://example.com/hooks/orders",
   "secret": "topsecret",
+  "events": ["user.created", "user.updated"],
   "created_at": "2026-12-04 19:18:49"
 }
 ```
 
-`url` must be an absolute `http` or `https` URL. `secret` is required. `user_id` must refer to an existing user.
+`url` must be an absolute `http` or `https` URL. `secret` is required. `user_id` must refer to an existing user. `events` lists the event names this webhook receives: `user.created`, `user.updated`, and `user.deleted`. At least one is required. Duplicate names are stored once.
 
 ### `POST /webhooks`
 
 ```json
-{"user_id":1,"url":"https://example.com/hooks/orders","secret":"topsecret"}
+{"user_id":1,"url":"https://example.com/hooks/orders","secret":"topsecret","events":["user.created","user.updated"]}
 ```
 
-`201` returns the webhook. `400` `invalid json`, `user_id is required`, `invalid url`, `secret is required`, or `user not found`.
+`201` returns the webhook. `400` `invalid json`, `user_id is required`, `invalid url`, `secret is required`, `events is required`, `invalid event`, or `user not found`.
 
 ### `GET /webhooks`
 
@@ -95,7 +96,7 @@ A webhook is:
 
 ### `PUT /webhooks/{id}`
 
-Replaces `user_id`, `url`, and `secret`. The body matches create. `200` returns the webhook. `created_at` does not change. `400` for the same validation errors as create, plus `invalid id`. `404` `webhook not found`.
+Replaces `user_id`, `url`, `secret`, and `events`. The body matches create. `200` returns the webhook. `created_at` does not change. `400` for the same validation errors as create, plus `invalid id`. `404` `webhook not found`.
 
 ### `DELETE /webhooks/{id}`
 
