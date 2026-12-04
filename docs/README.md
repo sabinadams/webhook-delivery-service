@@ -1,6 +1,6 @@
-# Moving to a Kafka broker
+# A Kafka broker, later
 
-The service today follows the [database outbox](database-outbox.md): one SQLite file, a relay that fills `deliveries`, and a worker that POSTs those rows in chunks. That matches a single consumer and a modest poll loop.
+The repository runs the [database outbox](database-outbox.md), described from the [project README](../README.md): one SQLite file, a relay that fills `deliveries`, and a worker that POSTs those rows in chunks. That matches a single consumer and a modest poll loop. This note is the broker we would add if that pattern stopped fitting.
 
 Kafka is the next step if either of these becomes true:
 
