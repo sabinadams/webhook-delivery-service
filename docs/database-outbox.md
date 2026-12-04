@@ -4,8 +4,6 @@ User changes, the event log, and the webhook queue all live in one SQLite file, 
 
 Webhook delivery is the only reaction to a user event, so one database is enough, and the platform does not have to run a broker for it. [Kafka](README.md) is the shape we would add if that stopped being true.
 
-Compose can still start NATS. Nothing in this flow publishes to it.
-
 ## End to end
 
 ```mermaid
