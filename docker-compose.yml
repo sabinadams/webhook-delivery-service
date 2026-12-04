@@ -1,0 +1,47 @@
+# SQLite has no server process. These services create the database files and
+# stay up so you can open them with sqlite3. The Go processes on the host
+# use the same files:
+#   ./data/app/app.db             app, including event_outbox
+#   ./data/delivery/delivery.db   delivery-worker
+# NATS JetStream (nats://localhost:4222) is the bus between them.
+
+x-sqlite: &sqlite
+  image: alpine:3.22
+  restart: unless-stopped
+  command:
+    - /bin/sh
+    - -c
+    - |
+      apk add --no-cache sqlite >/dev/null
+      sqlite3 "$$DB_FILE" "PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;"
+      chmod a+rwx /data
+      chmod a+rw "$$DB_FILE"
+      exec sleep infinity
+
+services:
+  app-db:
+    <<: *sqlite
+    environment:
+      DB_FILE: /data/app.db
+    volumes:
+      - ./data/app:/data
+
+  delivery-db:
+    <<: *sqlite
+    environment:
+      DB_FILE: /data/delivery.db
+    volumes:
+      - ./data/delivery:/data
+
+  nats:
+    image: nats:2-alpine
+    restart: unless-stopped
+    command: ["-js", "-sd", "/data", "-m", "8222"]
+    ports:
+      - "4222:4222"
+      - "8222:8222"
+    volumes:
+      - nats_data:/data
+
+volumes:
+  nats_data:
