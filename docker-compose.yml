@@ -1,6 +1,5 @@
-# SQLite has no server process. These services create the database files and
-# stay up so you can open them with sqlite3. The Go processes on the host
-# use the same files:
+# SQLite has no server process. app-db and delivery-db create the database
+# files. The app service migrates data/app/app.db and serves the API.
 #   ./data/app/app.db             app, including event_outbox
 #   ./data/delivery/delivery.db   delivery-worker
 # NATS JetStream (nats://localhost:4222) is the bus between them.
@@ -25,6 +24,26 @@ services:
       DB_FILE: /data/app.db
     volumes:
       - ./data/app:/data
+    healthcheck:
+      test: ["CMD", "sqlite3", "/data/app.db", "SELECT 1"]
+      interval: 2s
+      timeout: 2s
+      retries: 20
+      start_period: 5s
+
+  app:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      ADDR: ":8080"
+      APP_DB: /data/app.db
+    volumes:
+      - ./data/app:/data
+    depends_on:
+      app-db:
+        condition: service_healthy
 
   delivery-db:
     <<: *sqlite
