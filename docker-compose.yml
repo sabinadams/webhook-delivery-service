@@ -2,6 +2,8 @@
 # app service migrates it and serves the API. The outbox relay and the
 # delivery worker read the same file.
 #   ./data/app/app.db   users, webhooks, event_outbox, and deliveries
+# The desk (http://127.0.0.1:5173) is the UI for the API.
+# Webhook Tester (http://127.0.0.1:8089) shows the requests the worker sends.
 # NATS JetStream is available at nats://localhost:4222.
 
 x-sqlite: &sqlite
@@ -83,6 +85,23 @@ services:
     depends_on:
       app:
         condition: service_healthy
+
+  web:
+    build: ./web
+    restart: unless-stopped
+    ports:
+      - "5173:80"
+    depends_on:
+      app:
+        condition: service_healthy
+
+  webhook-tester:
+    image: ghcr.io/tarampampam/webhook-tester:2
+    restart: unless-stopped
+    environment:
+      AUTO_CREATE_SESSIONS: "true"
+    ports:
+      - "8089:8080"
 
   nats:
     image: nats:2-alpine

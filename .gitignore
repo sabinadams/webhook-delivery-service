@@ -24,6 +24,9 @@ go.work.sum
 # Local SQLite databases
 /data/
 
+# Web UI
+/web/node_modules/
+
 # Editor and OS
 .idea/
 .vscode/

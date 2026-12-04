@@ -21,6 +21,18 @@ Requests and responses use `application/json`. Unknown JSON fields are rejected.
 
 Creating, updating, or deleting a user also inserts an `event_outbox` row in the same transaction. A delete copies the webhooks subscribed to `user.deleted` onto that event before the webhooks are removed. The [database outbox](../../docs/database-outbox.md) describes how those rows become webhook calls.
 
+## Trying it
+
+`docker compose up` also starts [Webhook Tester](https://github.com/tarampampam/webhook-tester). Seeded webhooks post to that service, and the captured requests show up at <http://127.0.0.1:8089/s/11111111-2222-3333-4444-555555555555>.
+
+Open <http://127.0.0.1:5173> to create, edit, and delete users and webhooks. Compose serves that page and proxies the API through it. For local UI work, `npm run dev` in `web/` does the same proxy to `:8080`.
+
+```bash
+go run ./cmd/seed
+```
+
+`go run ./cmd/seed` inserts three users and their webhooks. It writes those tables only, not the outbox. Run it again with `-reset` to delete those users and insert them again. `WEBHOOK_SINK_URL` changes the base URL stored on the webhooks. The default is `http://webhook-tester:8080/11111111-2222-3333-4444-555555555555`, which is the address the delivery worker uses inside Compose.
+
 ## Health
 
 ### `GET /healthz`
