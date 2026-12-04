@@ -17,6 +17,9 @@ type Config struct {
 	BaseBackoff  time.Duration
 	MaxBackoff   time.Duration
 	ClaimTimeout time.Duration
+	// LoopbackHost replaces localhost, 127.0.0.1, and ::1 when calling a webhook.
+	// Empty leaves those URLs unchanged.
+	LoopbackHost string
 	Now          func() time.Time
 	Rand         *rand.Rand
 }
@@ -74,7 +77,7 @@ func Poll(ctx context.Context, db *sql.DB, client *http.Client, cfg Config) (Res
 			}
 			return result, err
 		}
-		postErr := post(ctx, client, job)
+		postErr := post(ctx, client, job, cfg.LoopbackHost)
 		if ctx.Err() != nil {
 			if releaseErr := release(ctx, db, job.ID, "delivery interrupted"); releaseErr != nil {
 				return result, releaseErr

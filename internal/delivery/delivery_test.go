@@ -10,6 +10,7 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"testing"
 	"time"
@@ -204,6 +205,56 @@ func TestBackoffStaysWithinEqualJitter(t *testing.T) {
 		if wait < 4*time.Second || wait > 8*time.Second {
 			t.Fatalf("capped wait = %s", wait)
 		}
+	}
+}
+
+func TestRewriteLoopback(t *testing.T) {
+	got, err := rewriteLoopback("http://127.0.0.1:8089/495d07e2/hook", "host.docker.internal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "http://host.docker.internal:8089/495d07e2/hook" {
+		t.Fatalf("loopback = %s", got)
+	}
+	got, err = rewriteLoopback("http://webhook-tester:8080/ada", "host.docker.internal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "http://webhook-tester:8080/ada" {
+		t.Fatalf("other host = %s", got)
+	}
+	got, err = rewriteLoopback("http://localhost:8089/s", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "http://localhost:8089/s" {
+		t.Fatalf("unset host = %s", got)
+	}
+}
+
+func TestPollRewritesLoopbackToTheServer(t *testing.T) {
+	db := openDatabase(t)
+	var path string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path = r.URL.Path
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(server.Close)
+
+	parsed, err := url.Parse(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	insertDelivery(t, db, 1, "http://127.0.0.1:"+parsed.Port()+"/captured", `{"ok":true}`)
+	cfg := testConfig(time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC))
+	cfg.LoopbackHost = parsed.Hostname()
+
+	result, err := Poll(context.Background(), db, server.Client(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Delivered != 1 || path != "/captured" {
+		t.Fatalf("result=%+v path=%s", result, path)
 	}
 }
 

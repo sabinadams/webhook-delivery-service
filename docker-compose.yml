@@ -79,6 +79,9 @@ services:
       DELIVERY_MAX_BACKOFF: 1m
       DELIVERY_TIMEOUT: 10s
       DELIVERY_CLAIM_TIMEOUT: 30s
+      DELIVERY_LOOPBACK_HOST: host.docker.internal
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - ./data/app:/data/app
     depends_on:

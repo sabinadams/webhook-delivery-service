@@ -4,6 +4,8 @@ import (
 	"context"
 	"log"
 	"net/http"
+	"os"
+	"strings"
 	"time"
 
 	"webhook-delivery-service/internal/delivery"
@@ -29,6 +31,7 @@ func main() {
 		BaseBackoff:  mustDuration("DELIVERY_BACKOFF", time.Second),
 		MaxBackoff:   mustDuration("DELIVERY_MAX_BACKOFF", time.Minute),
 		ClaimTimeout: mustDuration("DELIVERY_CLAIM_TIMEOUT", 30*time.Second),
+		LoopbackHost: strings.TrimSpace(os.Getenv("DELIVERY_LOOPBACK_HOST")),
 	}
 	if cfg.MaxBackoff < cfg.BaseBackoff {
 		log.Fatal("DELIVERY_MAX_BACKOFF must be at least DELIVERY_BACKOFF")

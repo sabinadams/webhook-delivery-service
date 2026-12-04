@@ -7,14 +7,20 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"strings"
 )
 
 // post sends the payload to the webhook URL. A 2xx response is success.
 // Other responses return an error that includes a short response snippet.
-func post(ctx context.Context, client *http.Client, job job) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, job.URL, strings.NewReader(job.Payload))
+func post(ctx context.Context, client *http.Client, job job, loopbackHost string) error {
+	target, err := rewriteLoopback(job.URL, loopbackHost)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, strings.NewReader(job.Payload))
 	if err != nil {
 		return err
 	}
@@ -42,6 +48,29 @@ func post(ctx context.Context, client *http.Client, job job) error {
 		message = message[:500]
 	}
 	return fmt.Errorf("%s", message)
+}
+
+// rewriteLoopback points localhost, 127.0.0.1, and ::1 at host, keeping the port and path.
+// An empty host leaves the URL unchanged. Other hosts are left unchanged.
+func rewriteLoopback(raw, host string) (string, error) {
+	if host == "" {
+		return raw, nil
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return "", err
+	}
+	switch parsed.Hostname() {
+	case "localhost", "127.0.0.1", "::1":
+	default:
+		return raw, nil
+	}
+	if port := parsed.Port(); port != "" {
+		parsed.Host = net.JoinHostPort(host, port)
+	} else {
+		parsed.Host = host
+	}
+	return parsed.String(), nil
 }
 
 // signature returns the hex HMAC-SHA256 of body, prefixed with "sha256=".

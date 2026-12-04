@@ -23,7 +23,7 @@ Creating, updating, or deleting a user also inserts an `event_outbox` row in the
 
 ## Trying it
 
-`docker compose up` also starts [Webhook Tester](https://github.com/tarampampam/webhook-tester). Seeded webhooks post to that service, and the captured requests show up at <http://127.0.0.1:8089/s/11111111-2222-3333-4444-555555555555>.
+`docker compose up` also starts [Webhook Tester](https://github.com/tarampampam/webhook-tester). Seeded webhooks post to that service, and the captured requests show up at <http://127.0.0.1:8089/s/11111111-2222-3333-4444-555555555555>. A webhook URL copied from that page uses `127.0.0.1:8089`. The delivery worker rewrites that loopback host to the Docker host, so the request still arrives in the session you have open.
 
 Open <http://127.0.0.1:5173> to create, edit, and delete users and webhooks. Compose serves that page and proxies the API through it. For local UI work, `npm run dev` in `web/` does the same proxy to `:8080`.
 

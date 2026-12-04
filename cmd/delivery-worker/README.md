@@ -26,6 +26,8 @@ A failed attempt, including network errors, timeouts, and non-2xx responses, goe
 
 Redirects are not followed. A 3xx response is a failed attempt.
 
+`DELIVERY_LOOPBACK_HOST` replaces `localhost`, `127.0.0.1`, and `::1` in the webhook URL before the call. The port and path stay. Compose sets it to `host.docker.internal`, so an address copied from the browser reaches a port published on the host. Other hosts are called as stored.
+
 ## Environment
 
 | Variable | Default | Purpose |
@@ -38,5 +40,6 @@ Redirects are not followed. A 3xx response is a failed attempt.
 | `DELIVERY_MAX_BACKOFF` | `1m` | Cap on the exponential delay |
 | `DELIVERY_TIMEOUT` | `10s` | HTTP client timeout for one attempt |
 | `DELIVERY_CLAIM_TIMEOUT` | `30s` | How long a `delivering` row can stay claimed |
+| `DELIVERY_LOOPBACK_HOST` | empty | Host used in place of `localhost`, `127.0.0.1`, and `::1` |
 
 In Compose the database path is `/data/app/app.db`.
