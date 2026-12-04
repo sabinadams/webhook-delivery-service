@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { api, events, sinkURL } from "./api.js"
+import { api, captureURL, copyText, events } from "./api.js"
 
 const field =
   "w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900 outline-none placeholder:text-stone-400 focus:border-teal-700 focus:ring-2 focus:ring-teal-700/20"
@@ -12,19 +12,31 @@ const danger = "rounded-lg px-2.5 py-1.5 text-sm text-rose-700 transition hover:
 export default function App() {
   const [users, setUsers] = useState([])
   const [webhooks, setWebhooks] = useState([])
+  const [deliveries, setDeliveries] = useState([])
   const [error, setError] = useState("")
   const [loading, setLoading] = useState(true)
+  const [copied, setCopied] = useState(false)
+  const [creating, setCreating] = useState(false)
 
   async function reload() {
-    const [nextUsers, nextWebhooks] = await Promise.all([api.users(), api.webhooks()])
+    const [nextUsers, nextWebhooks, nextDeliveries] = await Promise.all([
+      api.users(),
+      api.webhooks(),
+      api.deliveries(),
+    ])
     setUsers(nextUsers)
     setWebhooks(nextWebhooks)
+    setDeliveries(nextDeliveries)
   }
 
   useEffect(() => {
     reload()
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false))
+    const timer = setInterval(() => {
+      reload().catch((err) => setError(err.message))
+    }, 2000)
+    return () => clearInterval(timer)
   }, [])
 
   async function run(action) {
@@ -43,29 +55,95 @@ export default function App() {
         <div className="mx-auto flex max-w-6xl items-end justify-between gap-6 px-6 py-5">
           <div>
             <p className="text-xs font-medium uppercase tracking-[0.2em] text-teal-800">Webhook desk</p>
-            <h1 className="mt-1 text-2xl font-semibold tracking-tight text-stone-950">Users and subscriptions</h1>
+            <h1 className="mt-1 text-2xl font-semibold tracking-tight text-stone-950">Users, subscriptions, and deliveries</h1>
           </div>
-          <a
-            href={sinkURL}
-            target="_blank"
-            rel="noreferrer"
-            className="shrink-0 rounded-full border border-stone-300 bg-white px-4 py-2 text-sm font-medium text-stone-800 transition hover:border-teal-700 hover:text-teal-800"
+          <button
+            type="button"
+            disabled={creating}
+            className="shrink-0 rounded-full border border-stone-300 bg-white px-4 py-2 text-sm font-medium text-stone-800 transition hover:border-teal-700 hover:text-teal-800 disabled:opacity-60"
+            onClick={async () => {
+              setError("")
+              setCreating(true)
+              try {
+                const session = await api.createSink()
+                const url = captureURL(session.uuid)
+                try {
+                  await copyText(url)
+                } catch {
+                  throw new Error(url)
+                }
+                setCopied(true)
+                window.setTimeout(() => setCopied(false), 2000)
+              } catch (err) {
+                setError(err.message)
+              } finally {
+                setCreating(false)
+              }
+            }}
           >
-            Watch deliveries
-          </a>
+            {copied ? "Copied" : "New webhook URL"}
+          </button>
         </div>
       </header>
 
-      <main className="mx-auto grid max-w-6xl gap-6 px-6 py-8 lg:grid-cols-2">
+      <main className="mx-auto grid max-w-7xl items-start gap-6 px-6 py-8 lg:grid-cols-2">
         {error ? (
           <p className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 lg:col-span-2">
             {error}
           </p>
         ) : null}
-        <Users users={users} loading={loading} run={run} />
-        <Webhooks users={users} webhooks={webhooks} loading={loading} run={run} />
+        <div className="space-y-6">
+          <Users users={users} loading={loading} run={run} />
+          <Webhooks users={users} webhooks={webhooks} loading={loading} run={run} />
+        </div>
+        <Deliveries deliveries={deliveries} loading={loading} />
       </main>
     </div>
+  )
+}
+
+const statusTone = {
+  delivered: "bg-teal-50 text-teal-900",
+  pending: "bg-amber-50 text-amber-900",
+  delivering: "bg-amber-50 text-amber-900",
+  dead: "bg-rose-50 text-rose-800",
+}
+
+function formatBody(payload) {
+  if (typeof payload === "string") return payload
+  return JSON.stringify(payload, null, 2)
+}
+
+function Deliveries({ deliveries, loading }) {
+  return (
+    <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm shadow-stone-200/50 lg:sticky lg:top-6 lg:max-h-[calc(100vh-3rem)] lg:overflow-auto">
+      <header className="mb-4 flex items-baseline justify-between">
+        <h2 className="text-lg font-semibold tracking-tight">Deliveries</h2>
+        <p className="font-mono text-xs text-stone-500">{loading ? "…" : deliveries.length}</p>
+      </header>
+      <ul className="space-y-3">
+        {deliveries.map((item) => (
+          <li key={item.id} className="rounded-xl border border-stone-200 px-3 py-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <p className="font-medium">{item.subject}</p>
+              <span className={`rounded-full px-2 py-0.5 font-mono text-[11px] ${statusTone[item.status] || "bg-stone-100 text-stone-700"}`}>
+                {item.status}
+              </span>
+            </div>
+            <p className="mt-1 truncate font-mono text-xs text-stone-500">
+              #{item.id} · {item.attempts} {item.attempts === 1 ? "attempt" : "attempts"} · {item.url}
+            </p>
+            {item.last_error ? <p className="mt-2 text-sm text-rose-800">{item.last_error}</p> : null}
+            <pre className="mt-3 max-h-64 overflow-auto rounded-lg bg-stone-950 p-3 font-mono text-xs leading-relaxed text-stone-100">
+              {formatBody(item.payload)}
+            </pre>
+          </li>
+        ))}
+        {!loading && deliveries.length === 0 ? (
+          <li className="py-6 text-sm text-stone-500">No deliveries yet. Change a user to send one.</li>
+        ) : null}
+      </ul>
+    </section>
   )
 }
 

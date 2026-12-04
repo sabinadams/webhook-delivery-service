@@ -21,9 +21,30 @@ export const api = {
   createWebhook: (webhook) => request("POST", "/webhooks", webhook),
   updateWebhook: (id, webhook) => request("PUT", `/webhooks/${id}`, webhook),
   deleteWebhook: (id) => request("DELETE", `/webhooks/${id}`),
+  deliveries: () => request("GET", "/deliveries"),
+  createSink: () => request("POST", "/sink/api/session", { status_code: 200 }),
 }
 
 export const events = ["user.created", "user.updated", "user.deleted"]
 
-export const sinkURL =
-  "http://127.0.0.1:8089/s/11111111-2222-3333-4444-555555555555"
+export function captureURL(uuid) {
+  return `${window.location.protocol}//${window.location.hostname}:8089/${uuid}`
+}
+
+export async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text)
+    return
+  } catch {
+    const area = document.createElement("textarea")
+    area.value = text
+    area.setAttribute("readonly", "")
+    area.style.position = "fixed"
+    area.style.left = "-9999px"
+    document.body.appendChild(area)
+    area.select()
+    const ok = document.execCommand("copy")
+    area.remove()
+    if (!ok) throw new Error("Could not copy the webhook URL")
+  }
+}

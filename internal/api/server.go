@@ -25,6 +25,7 @@ func NewServer(db *sql.DB) http.Handler {
 	mux.HandleFunc("GET /webhooks/{id}", s.getWebhook)
 	mux.HandleFunc("PUT /webhooks/{id}", s.updateWebhook)
 	mux.HandleFunc("DELETE /webhooks/{id}", s.deleteWebhook)
+	mux.HandleFunc("GET /deliveries", s.listDeliveries)
 	return mux
 }
 

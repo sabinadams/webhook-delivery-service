@@ -33,6 +33,15 @@ type errorBody struct {
 	Error string `json:"error"`
 }
 
+type delivery struct {
+	ID        int64           `json:"id"`
+	Subject   string          `json:"subject"`
+	Status    string          `json:"status"`
+	Attempts  int             `json:"attempts"`
+	LastError string          `json:"last_error"`
+	Payload   json.RawMessage `json:"payload"`
+}
+
 func TestUsersAndWebhooks(t *testing.T) {
 	h, db := newTestServer(t)
 
@@ -177,6 +186,34 @@ func newTestServer(t *testing.T) (http.Handler, *sql.DB) {
 type storedEvent struct {
 	Type string `json:"type"`
 	Data user   `json:"data"`
+}
+
+func TestListDeliveries(t *testing.T) {
+	h, db := newTestServer(t)
+	empty := request[[]delivery](t, h, http.MethodGet, "/deliveries", nil, http.StatusOK)
+	if len(empty) != 0 {
+		t.Fatalf("empty list = %+v", empty)
+	}
+
+	body := `{"type":"user.updated","data":{"id":1,"email":"ada@example.com"}}`
+	if _, err := db.Exec(`
+		INSERT INTO deliveries (outbox_id, webhook_id, user_id, url, secret, subject, payload, status, attempts, last_error)
+		VALUES (1, 1, 1, 'http://127.0.0.1:8089/session', 'secret', 'user.updated', ?, 'dead', 5, 'dial tcp')
+	`, body); err != nil {
+		t.Fatal(err)
+	}
+
+	listed := request[[]delivery](t, h, http.MethodGet, "/deliveries", nil, http.StatusOK)
+	if len(listed) != 1 {
+		t.Fatalf("list = %+v", listed)
+	}
+	got := listed[0]
+	if got.Subject != "user.updated" || got.Status != "dead" || got.Attempts != 5 || got.LastError != "dial tcp" {
+		t.Fatalf("delivery = %+v", got)
+	}
+	if string(got.Payload) != body {
+		t.Fatalf("payload = %s", got.Payload)
+	}
 }
 
 func assertOutbox(t *testing.T, db *sql.DB, eventType string, want user) {

@@ -25,7 +25,7 @@ Creating, updating, or deleting a user also inserts an `event_outbox` row in the
 
 `docker compose up` also starts [Webhook Tester](https://github.com/tarampampam/webhook-tester). Seeded webhooks post to that service, and the captured requests show up at <http://127.0.0.1:8089/s/11111111-2222-3333-4444-555555555555>. A webhook URL copied from that page uses `127.0.0.1:8089`. The delivery worker rewrites that loopback host to the Docker host, so the request still arrives in the session you have open.
 
-Open <http://127.0.0.1:5173> to create, edit, and delete users and webhooks. Compose serves that page and proxies the API through it. For local UI work, `npm run dev` in `web/` does the same proxy to `:8080`.
+Open <http://127.0.0.1:5173> to create, edit, and delete users and webhooks. **New webhook URL** creates a Webhook Tester session and copies its capture address. Compose serves that page and proxies the API through it. For local UI work, `npm run dev` in `web/` does the same proxy to `:8080`.
 
 ```bash
 go run ./cmd/seed
@@ -115,3 +115,23 @@ Replaces `user_id`, `url`, `secret`, and `events`. The body matches create. `200
 ### `DELETE /webhooks/{id}`
 
 `204` on success. `400` `invalid id`. `404` `webhook not found`.
+
+## Deliveries
+
+### `GET /deliveries`
+
+`200` returns the newest 50 delivery attempts, newest first. `payload` is the JSON body that was sent. `last_error` and `delivered_at` are omitted until they exist.
+
+```json
+{
+  "id": 1,
+  "user_id": 1,
+  "url": "https://example.com/hooks/orders",
+  "subject": "user.updated",
+  "payload": {"type": "user.updated", "data": {"id": 1, "email": "ada@example.com"}},
+  "status": "delivered",
+  "attempts": 1,
+  "created_at": "2026-12-04 19:18:50",
+  "delivered_at": "2026-12-04 19:18:50.184"
+}
+```
