@@ -16,13 +16,13 @@ import (
 )
 
 func TestPollRegistersOneDeliveryPerWebhook(t *testing.T) {
-	app, delivery := openDatabases(t)
-	mustExec(t, app, `INSERT INTO users (email) VALUES ('ada@example.com')`)
-	mustExec(t, app, `INSERT INTO webhooks (user_id, url, secret) VALUES (1, 'https://example.com/a', 'alpha'), (1, 'https://example.com/b', 'beta')`)
-	mustExec(t, app, `INSERT INTO webhook_events (webhook_id, event) VALUES (1, 'user.updated'), (2, 'user.updated'), (2, 'user.created')`)
-	mustExec(t, app, `INSERT INTO event_outbox (subject, payload) VALUES ('user.updated', '{"type":"user.updated","data":{"id":1,"email":"ada@example.com","created_at":"2026-12-04 00:00:00"}}')`)
+	db := openDatabase(t)
+	mustExec(t, db, `INSERT INTO users (email) VALUES ('ada@example.com')`)
+	mustExec(t, db, `INSERT INTO webhooks (user_id, url, secret) VALUES (1, 'https://example.com/a', 'alpha'), (1, 'https://example.com/b', 'beta')`)
+	mustExec(t, db, `INSERT INTO webhook_events (webhook_id, event) VALUES (1, 'user.updated'), (2, 'user.updated'), (2, 'user.created')`)
+	mustExec(t, db, `INSERT INTO event_outbox (subject, payload) VALUES ('user.updated', '{"type":"user.updated","data":{"id":1,"email":"ada@example.com","created_at":"2026-12-04 00:00:00"}}')`)
 
-	n, err := relay.Poll(context.Background(), app, delivery, 10)
+	n, err := relay.Poll(context.Background(), db, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,28 +31,28 @@ func TestPollRegistersOneDeliveryPerWebhook(t *testing.T) {
 	}
 
 	var deliveries int
-	if err := delivery.QueryRow(`SELECT COUNT(*) FROM deliveries WHERE outbox_id = 1 AND status = 'pending'`).Scan(&deliveries); err != nil {
+	if err := db.QueryRow(`SELECT COUNT(*) FROM deliveries WHERE outbox_id = 1 AND status = 'pending'`).Scan(&deliveries); err != nil {
 		t.Fatal(err)
 	}
 	if deliveries != 2 {
 		t.Fatalf("deliveries = %d", deliveries)
 	}
 	var published int
-	if err := app.QueryRow(`SELECT COUNT(*) FROM event_outbox WHERE published_at IS NOT NULL`).Scan(&published); err != nil {
+	if err := db.QueryRow(`SELECT COUNT(*) FROM event_outbox WHERE published_at IS NOT NULL`).Scan(&published); err != nil {
 		t.Fatal(err)
 	}
 	if published != 1 {
 		t.Fatalf("published = %d", published)
 	}
 
-	n, err = relay.Poll(context.Background(), app, delivery, 10)
+	n, err = relay.Poll(context.Background(), db, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if n != 0 {
 		t.Fatalf("second poll processed = %d", n)
 	}
-	if err := delivery.QueryRow(`SELECT COUNT(*) FROM deliveries`).Scan(&deliveries); err != nil {
+	if err := db.QueryRow(`SELECT COUNT(*) FROM deliveries`).Scan(&deliveries); err != nil {
 		t.Fatal(err)
 	}
 	if deliveries != 2 {
@@ -61,18 +61,18 @@ func TestPollRegistersOneDeliveryPerWebhook(t *testing.T) {
 }
 
 func TestPollUsesChunkSizeAndDeleteSnapshot(t *testing.T) {
-	app, delivery := openDatabases(t)
-	mustExec(t, app, `INSERT INTO users (email) VALUES ('ada@example.com'), ('grace@example.com')`)
-	mustExec(t, app, `INSERT INTO webhooks (user_id, url, secret) VALUES (1, 'https://example.com/a', 'alpha'), (1, 'https://example.com/updated-only', 'delta')`)
-	mustExec(t, app, `INSERT INTO webhook_events (webhook_id, event) VALUES (1, 'user.created'), (2, 'user.updated')`)
-	mustExec(t, app, `
+	db := openDatabase(t)
+	mustExec(t, db, `INSERT INTO users (email) VALUES ('ada@example.com'), ('grace@example.com')`)
+	mustExec(t, db, `INSERT INTO webhooks (user_id, url, secret) VALUES (1, 'https://example.com/a', 'alpha'), (1, 'https://example.com/updated-only', 'delta')`)
+	mustExec(t, db, `INSERT INTO webhook_events (webhook_id, event) VALUES (1, 'user.created'), (2, 'user.updated')`)
+	mustExec(t, db, `
 		INSERT INTO event_outbox (subject, payload) VALUES
 		('user.created', '{"type":"user.created","data":{"id":1,"email":"ada@example.com","created_at":"2026-12-04 00:00:00"}}'),
 		('user.deleted', '{"type":"user.deleted","data":{"id":2,"email":"grace@example.com","created_at":"2026-12-04 00:00:00"},"webhooks":[{"id":9,"user_id":2,"url":"https://example.com/gone","secret":"gamma"}]}'),
 		('user.updated', '{"type":"user.updated","data":{"id":1,"email":"ada@example.com","created_at":"2026-12-04 00:00:00"}}')
 	`)
 
-	n, err := relay.Poll(context.Background(), app, delivery, 2)
+	n, err := relay.Poll(context.Background(), db, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,14 +81,14 @@ func TestPollUsesChunkSizeAndDeleteSnapshot(t *testing.T) {
 	}
 
 	var urls string
-	if err := delivery.QueryRow(`SELECT GROUP_CONCAT(url, ',') FROM deliveries`).Scan(&urls); err != nil {
+	if err := db.QueryRow(`SELECT GROUP_CONCAT(url, ',') FROM deliveries`).Scan(&urls); err != nil {
 		t.Fatal(err)
 	}
 	if urls != "https://example.com/a,https://example.com/gone" && urls != "https://example.com/gone,https://example.com/a" {
 		t.Fatalf("urls = %s", urls)
 	}
 
-	n, err = relay.Poll(context.Background(), app, delivery, 2)
+	n, err = relay.Poll(context.Background(), db, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,14 +96,14 @@ func TestPollUsesChunkSizeAndDeleteSnapshot(t *testing.T) {
 		t.Fatalf("second chunk = %d", n)
 	}
 	var pending int
-	if err := delivery.QueryRow(`SELECT COUNT(*) FROM deliveries WHERE subject = 'user.updated'`).Scan(&pending); err != nil {
+	if err := db.QueryRow(`SELECT COUNT(*) FROM deliveries WHERE subject = 'user.updated'`).Scan(&pending); err != nil {
 		t.Fatal(err)
 	}
 	if pending != 1 {
 		t.Fatalf("updated deliveries = %d", pending)
 	}
 	var updatedURL string
-	if err := delivery.QueryRow(`SELECT url FROM deliveries WHERE subject = 'user.updated'`).Scan(&updatedURL); err != nil {
+	if err := db.QueryRow(`SELECT url FROM deliveries WHERE subject = 'user.updated'`).Scan(&updatedURL); err != nil {
 		t.Fatal(err)
 	}
 	if updatedURL != "https://example.com/updated-only" {
@@ -111,32 +111,22 @@ func TestPollUsesChunkSizeAndDeleteSnapshot(t *testing.T) {
 	}
 }
 
-func openDatabases(t *testing.T) (app, delivery *sql.DB) {
+func openDatabase(t *testing.T) *sql.DB {
 	t.Helper()
 	_, file, _, ok := runtime.Caller(0)
 	if !ok {
 		t.Fatal("runtime.Caller failed")
 	}
 	root := filepath.Join(filepath.Dir(file), "..", "..", "db")
-	dir := t.TempDir()
-	appPath := filepath.Join(dir, "app.db")
-	deliveryPath := filepath.Join(dir, "delivery.db")
-	applyMigrations(t, appPath, filepath.Join(root, "app", "migrations"))
-	applyMigrations(t, deliveryPath, filepath.Join(root, "delivery", "migrations"))
+	dbPath := filepath.Join(t.TempDir(), "app.db")
+	applyMigrations(t, dbPath, filepath.Join(root, "app", "migrations"))
 
-	app, err := sqlite.Open(appPath)
+	db, err := sqlite.Open(dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	delivery, err = sqlite.Open(deliveryPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		app.Close()
-		delivery.Close()
-	})
-	return app, delivery
+	t.Cleanup(func() { db.Close() })
+	return db
 }
 
 func applyMigrations(t *testing.T, dbPath, migrations string) {

@@ -10,27 +10,25 @@ import (
 
 // Poll reads one chunk of unpublished outbox rows, loads the webhooks for the
 // users in that chunk, and registers a pending delivery for each webhook.
+// The delivery rows and the published_at marks commit in one transaction.
 // User deletions carry their webhooks on the event, because the user delete
 // removes those rows before the relay runs.
-func Poll(ctx context.Context, app, delivery *sql.DB, chunk int) (int, error) {
+func Poll(ctx context.Context, db *sql.DB, chunk int) (int, error) {
 	if chunk < 1 {
 		return 0, fmt.Errorf("chunk size must be positive")
 	}
 
-	events, err := unpublished(ctx, app, chunk)
+	events, err := unpublished(ctx, db, chunk)
 	if err != nil || len(events) == 0 {
 		return 0, err
 	}
 
-	hooks, err := webhooksForUsers(ctx, app, userIDs(events), subjects(events))
+	hooks, err := webhooksForUsers(ctx, db, userIDs(events), subjects(events))
 	if err != nil {
 		return 0, err
 	}
 
-	if err := register(ctx, delivery, events, hooks); err != nil {
-		return 0, err
-	}
-	if err := markPublished(ctx, app, events); err != nil {
+	if err := publish(ctx, db, events, hooks); err != nil {
 		return 0, err
 	}
 	return len(events), nil
@@ -169,8 +167,8 @@ func webhooksForUsers(ctx context.Context, app *sql.DB, userIDs []int64, subject
 	return hooks, rows.Err()
 }
 
-func register(ctx context.Context, delivery *sql.DB, events []outboxEvent, byUser map[int64]map[string][]webhook) error {
-	tx, err := delivery.BeginTx(ctx, nil)
+func publish(ctx context.Context, db *sql.DB, events []outboxEvent, byUser map[int64]map[string][]webhook) error {
+	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -193,21 +191,20 @@ func register(ctx context.Context, delivery *sql.DB, events []outboxEvent, byUse
 			}
 		}
 	}
-	return tx.Commit()
-}
 
-func markPublished(ctx context.Context, app *sql.DB, events []outboxEvent) error {
 	args := make([]any, len(events))
 	for i, event := range events {
 		args[i] = event.ID
 	}
-	_, err := app.ExecContext(ctx, `
+	if _, err := tx.ExecContext(ctx, `
 		UPDATE event_outbox
 		SET published_at = CURRENT_TIMESTAMP
 		WHERE published_at IS NULL
 		  AND id IN (`+placeholders(len(events))+`)
-	`, args...)
-	return err
+	`, args...); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func placeholders(n int) string {

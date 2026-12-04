@@ -14,4 +14,4 @@ WORKDIR /app
 COPY --from=build /out/app /out/migrate /out/relay /usr/local/bin/
 COPY db ./db
 EXPOSE 8080
-ENTRYPOINT ["sh", "-c", "migrate up app && exec app"]
+ENTRYPOINT ["sh", "-c", "migrate up && exec app"]

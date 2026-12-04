@@ -32,11 +32,6 @@ func AppPath() (string, error) {
 	return Path("APP_DB", filepath.Join("data", "app", "app.db"))
 }
 
-// DeliveryPath resolves DELIVERY_DB, defaulting to data/delivery/delivery.db.
-func DeliveryPath() (string, error) {
-	return Path("DELIVERY_DB", filepath.Join("data", "delivery", "delivery.db"))
-}
-
 // Path resolves envKey to an absolute database path and creates its parent directory.
 // An empty variable uses fallback.
 func Path(envKey, fallback string) (string, error) {

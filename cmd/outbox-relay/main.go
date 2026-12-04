@@ -21,27 +21,18 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	deliveryPath, err := sqlite.DeliveryPath()
+	db, err := sqlite.Open(appPath)
 	if err != nil {
 		log.Fatal(err)
 	}
-	appDB, err := sqlite.Open(appPath)
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer appDB.Close()
-	deliveryDB, err := sqlite.Open(deliveryPath)
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer deliveryDB.Close()
+	defer db.Close()
 
 	chunk := envInt("OUTBOX_CHUNK", 100)
 	interval := envDuration("OUTBOX_POLL_INTERVAL", time.Second)
-	log.Printf("relaying %s to %s in chunks of %d", appPath, deliveryPath, chunk)
+	log.Printf("relaying %s in chunks of %d", appPath, chunk)
 
 	for {
-		n, err := relay.Poll(ctx, appDB, deliveryDB, chunk)
+		n, err := relay.Poll(ctx, db, chunk)
 		if err != nil {
 			log.Printf("relay: %v", err)
 		} else if n > 0 {

@@ -1,8 +1,8 @@
-# SQLite has no server process. app-db and delivery-db create the database
-# files. The app service migrates data/app/app.db and serves the API.
-#   ./data/app/app.db             app, including event_outbox
-#   ./data/delivery/delivery.db   delivery queue filled by the outbox relay
-# NATS JetStream (nats://localhost:4222) is the bus between them.
+# SQLite has no server process. app-db creates the database file, and the
+# app service migrates it and serves the API. The outbox relay reads the
+# same file.
+#   ./data/app/app.db   users, webhooks, event_outbox, and deliveries
+# NATS JetStream is available at nats://localhost:4222.
 
 x-sqlite: &sqlite
   image: alpine:3.22
@@ -44,15 +44,8 @@ services:
     depends_on:
       app-db:
         condition: service_healthy
-
-  delivery-db:
-    <<: *sqlite
-    environment:
-      DB_FILE: /data/delivery.db
-    volumes:
-      - ./data/delivery:/data
     healthcheck:
-      test: ["CMD", "sqlite3", "/data/delivery.db", "SELECT 1"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
       interval: 2s
       timeout: 2s
       retries: 20
@@ -61,19 +54,15 @@ services:
   outbox-relay:
     build: .
     restart: unless-stopped
-    entrypoint: ["sh", "-c", "migrate up delivery && exec relay"]
+    entrypoint: ["relay"]
     environment:
       APP_DB: /data/app/app.db
-      DELIVERY_DB: /data/delivery/delivery.db
       OUTBOX_CHUNK: "100"
       OUTBOX_POLL_INTERVAL: 1s
     volumes:
       - ./data/app:/data/app
-      - ./data/delivery:/data/delivery
     depends_on:
-      app-db:
-        condition: service_healthy
-      delivery-db:
+      app:
         condition: service_healthy
 
   nats:

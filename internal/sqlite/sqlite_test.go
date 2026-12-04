@@ -27,10 +27,10 @@ func TestPathUsesEnvAndCreatesParent(t *testing.T) {
 
 func TestPathUsesFallback(t *testing.T) {
 	root := t.TempDir()
-	fallback := filepath.Join(root, "data", "delivery", "delivery.db")
-	t.Setenv("DELIVERY_DB", "")
+	fallback := filepath.Join(root, "data", "app", "app.db")
+	t.Setenv("APP_DB", "")
 
-	got, err := sqlite.Path("DELIVERY_DB", fallback)
+	got, err := sqlite.Path("APP_DB", fallback)
 	if err != nil {
 		t.Fatal(err)
 	}
