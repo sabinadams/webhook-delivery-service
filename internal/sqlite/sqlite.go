@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"os"
 	"path/filepath"
+	"strings"
 
 	_ "modernc.org/sqlite"
 )
@@ -30,6 +31,24 @@ func Open(path string) (*sql.DB, error) {
 // AppPath resolves APP_DB, defaulting to data/app/app.db.
 func AppPath() (string, error) {
 	return Path("APP_DB", filepath.Join("data", "app", "app.db"))
+}
+
+// OpenApp resolves the app database path and opens it.
+func OpenApp() (*sql.DB, string, error) {
+	path, err := AppPath()
+	if err != nil {
+		return nil, "", err
+	}
+	db, err := Open(path)
+	if err != nil {
+		return nil, "", err
+	}
+	return db, path, nil
+}
+
+// Placeholders returns n comma-separated SQL placeholders.
+func Placeholders(n int) string {
+	return strings.TrimRight(strings.Repeat("?,", n), ",")
 }
 
 // Path resolves envKey to an absolute database path and creates its parent directory.

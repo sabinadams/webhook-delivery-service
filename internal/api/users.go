@@ -18,6 +18,7 @@ type userRequest struct {
 	Email string `json:"email"`
 }
 
+// createUser inserts a user and records a user.created outbox event.
 func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {
 	email, ok := s.readEmail(w, r)
 	if !ok {
@@ -36,6 +37,7 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, u)
 }
 
+// listUsers returns every user ordered by id.
 func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.db.QueryContext(r.Context(), `
 		SELECT id, email, created_at FROM users ORDER BY id
@@ -62,6 +64,7 @@ func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, users)
 }
 
+// getUser returns one user by id.
 func (s *Server) getUser(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
@@ -84,6 +87,7 @@ func (s *Server) getUser(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, u)
 }
 
+// updateUser replaces a user's email and records a user.updated outbox event.
 func (s *Server) updateUser(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
@@ -107,6 +111,9 @@ func (s *Server) updateUser(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, u)
 }
 
+// deleteUser removes a user and records a user.deleted outbox event.
+// Webhooks subscribed to that event are copied onto the payload first, because
+// the foreign key deletes them in the same transaction.
 func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
@@ -121,8 +128,6 @@ func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback()
 
-	// Read webhooks before the delete. The foreign key removes them in this
-	// same transaction, and the relay still needs them to enqueue deliveries.
 	hooks, err := webhooksForEvent(r.Context(), tx, id, UserDeleted)
 	if err != nil {
 		s.writeDBError(w, err)
@@ -152,6 +157,7 @@ func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// changeUser runs op and inserts the outbox row in one transaction.
 func (s *Server) changeUser(w http.ResponseWriter, r *http.Request, eventType string, op func(*sql.Tx) (user, error)) (user, bool) {
 	tx, err := s.db.BeginTx(r.Context(), nil)
 	if err != nil {
@@ -175,7 +181,6 @@ func (s *Server) changeUser(w http.ResponseWriter, r *http.Request, eventType st
 		return user{}, false
 	}
 
-	// Commit the user update and the event outbox entry at the same time. If one fails, both do.
 	if err := tx.Commit(); err != nil {
 		s.writeDBError(w, err)
 		return user{}, false
@@ -183,6 +188,7 @@ func (s *Server) changeUser(w http.ResponseWriter, r *http.Request, eventType st
 	return u, true
 }
 
+// readEmail decodes and validates the email in the request body.
 func (s *Server) readEmail(w http.ResponseWriter, r *http.Request) (string, bool) {
 	var req userRequest
 	if err := decodeJSON(r, &req); err != nil {
@@ -197,11 +203,13 @@ func (s *Server) readEmail(w http.ResponseWriter, r *http.Request) (string, bool
 	return email, true
 }
 
+// validEmail requires text on both sides of @ and no spaces.
 func validEmail(email string) bool {
 	at := strings.Index(email, "@")
 	return at > 0 && at < len(email)-1 && !strings.ContainsAny(email, " \t")
 }
 
+// scanUser reads id, email, and created_at from a query row.
 func scanUser(row scanner) (user, error) {
 	var u user
 	err := row.Scan(&u.ID, &u.Email, &u.CreatedAt)

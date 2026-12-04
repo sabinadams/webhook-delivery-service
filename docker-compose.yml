@@ -1,6 +1,6 @@
 # SQLite has no server process. app-db creates the database file, and the
-# app service migrates it and serves the API. The outbox relay reads the
-# same file.
+# app service migrates it and serves the API. The outbox relay and the
+# delivery worker read the same file.
 #   ./data/app/app.db   users, webhooks, event_outbox, and deliveries
 # NATS JetStream is available at nats://localhost:4222.
 
@@ -59,6 +59,25 @@ services:
       APP_DB: /data/app/app.db
       OUTBOX_CHUNK: "100"
       OUTBOX_POLL_INTERVAL: 1s
+    volumes:
+      - ./data/app:/data/app
+    depends_on:
+      app:
+        condition: service_healthy
+
+  delivery-worker:
+    build: .
+    restart: unless-stopped
+    entrypoint: ["worker"]
+    environment:
+      APP_DB: /data/app/app.db
+      DELIVERY_CHUNK: "20"
+      DELIVERY_POLL_INTERVAL: 1s
+      DELIVERY_MAX_ATTEMPTS: "5"
+      DELIVERY_BACKOFF: 1s
+      DELIVERY_MAX_BACKOFF: 1m
+      DELIVERY_TIMEOUT: 10s
+      DELIVERY_CLAIM_TIMEOUT: 30s
     volumes:
       - ./data/app:/data/app
     depends_on:

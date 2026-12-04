@@ -18,6 +18,9 @@ type userEvent struct {
 	Webhooks []webhook `json:"webhooks,omitempty"`
 }
 
+// insertOutbox stores a user event on the current transaction.
+// hooks is included for user.deleted so the relay can enqueue deliveries
+// after those webhook rows are gone.
 func insertOutbox(ctx context.Context, tx *sql.Tx, eventType string, u user, hooks []webhook) error {
 	body, err := json.Marshal(userEvent{Type: eventType, Data: u, Webhooks: hooks})
 	if err != nil {

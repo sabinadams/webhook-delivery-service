@@ -1,19 +1,14 @@
 package main
 
 import (
-	"errors"
-	"fmt"
 	"log"
 	"os"
-	"path/filepath"
 
-	"github.com/golang-migrate/migrate/v4"
-	_ "github.com/golang-migrate/migrate/v4/database/sqlite"
-	_ "github.com/golang-migrate/migrate/v4/source/file"
-
+	"webhook-delivery-service/internal/migrate"
 	"webhook-delivery-service/internal/sqlite"
 )
 
+// main applies database migrations. up runs every pending migration, and down reverts the latest one.
 func main() {
 	direction := "up"
 	if len(os.Args) > 1 {
@@ -27,39 +22,9 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	migrations, err := filepath.Abs(filepath.Join("db", "app", "migrations"))
-	if err != nil {
-		log.Fatal(err)
-	}
-	version, dirty, err := apply(direction, dbPath, migrations)
+	version, dirty, err := migrate.Apply(direction, dbPath)
 	if err != nil {
 		log.Fatal(err)
 	}
 	log.Printf("database %s at version %d (dirty=%v)", dbPath, version, dirty)
-}
-
-func apply(direction, dbPath, migrations string) (uint, bool, error) {
-	m, err := migrate.New("file://"+migrations, "sqlite://"+dbPath)
-	if err != nil {
-		return 0, false, err
-	}
-	defer m.Close()
-
-	switch direction {
-	case "up":
-		err = m.Up()
-	case "down":
-		err = m.Steps(-1)
-	default:
-		return 0, false, fmt.Errorf("unknown direction %q", direction)
-	}
-	if err != nil && !errors.Is(err, migrate.ErrNoChange) {
-		return 0, false, err
-	}
-
-	version, dirty, err := m.Version()
-	if err != nil {
-		return 0, false, err
-	}
-	return version, dirty, nil
 }

@@ -1,6 +1,6 @@
 # Outbox relay
 
-Moves unpublished rows from `event_outbox` into the `deliveries` queue. Both tables live in `data/app/app.db`. The relay does not call webhook URLs. Each matching webhook becomes one `pending` row.
+Moves unpublished rows from `event_outbox` into the `deliveries` queue. Both tables live in `data/app/app.db`. The relay does not call webhook URLs. Each matching webhook becomes one `pending` row. The [delivery worker](../delivery-worker/README.md) calls those URLs in its own chunks of `DELIVERY_CHUNK`.
 
 From the repository root, after the database migrations have run:
 

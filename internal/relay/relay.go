@@ -3,9 +3,7 @@ package relay
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"fmt"
-	"strings"
 )
 
 // Poll reads one chunk of unpublished outbox rows, loads the webhooks for the
@@ -49,52 +47,8 @@ type webhook struct {
 	Secret string
 }
 
-type eventPayload struct {
-	Data struct {
-		ID int64 `json:"id"`
-	} `json:"data"`
-	Webhooks []struct {
-		ID     int64  `json:"id"`
-		UserID int64  `json:"user_id"`
-		URL    string `json:"url"`
-		Secret string `json:"secret"`
-	} `json:"webhooks"`
-}
-
-func unpublished(ctx context.Context, app *sql.DB, chunk int) ([]outboxEvent, error) {
-	rows, err := app.QueryContext(ctx, `
-		SELECT id, subject, payload
-		FROM event_outbox
-		WHERE published_at IS NULL
-		ORDER BY id
-		LIMIT ?
-	`, chunk)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var events []outboxEvent
-	for rows.Next() {
-		var event outboxEvent
-		if err := rows.Scan(&event.ID, &event.Subject, &event.Payload); err != nil {
-			return nil, err
-		}
-		var payload eventPayload
-		if err := json.Unmarshal([]byte(event.Payload), &payload); err != nil {
-			return nil, fmt.Errorf("outbox %d: %w", event.ID, err)
-		}
-		event.UserID = payload.Data.ID
-		for _, hook := range payload.Webhooks {
-			event.Webhooks = append(event.Webhooks, webhook{
-				ID: hook.ID, UserID: hook.UserID, URL: hook.URL, Secret: hook.Secret,
-			})
-		}
-		events = append(events, event)
-	}
-	return events, rows.Err()
-}
-
+// userIDs returns the distinct user ids that still have webhook rows to look up.
+// Deleted users are skipped because their webhooks are already on the event.
 func userIDs(events []outboxEvent) []int64 {
 	seen := map[int64]struct{}{}
 	var ids []int64
@@ -111,6 +65,8 @@ func userIDs(events []outboxEvent) []int64 {
 	return ids
 }
 
+// subjects returns the distinct event names to match against webhook_events.
+// user.deleted is skipped because those deliveries use the payload snapshot.
 func subjects(events []outboxEvent) []string {
 	seen := map[string]struct{}{}
 	var names []string
@@ -125,88 +81,4 @@ func subjects(events []outboxEvent) []string {
 		names = append(names, event.Subject)
 	}
 	return names
-}
-
-func webhooksForUsers(ctx context.Context, app *sql.DB, userIDs []int64, subjects []string) (map[int64]map[string][]webhook, error) {
-	hooks := map[int64]map[string][]webhook{}
-	if len(userIDs) == 0 || len(subjects) == 0 {
-		return hooks, nil
-	}
-
-	args := make([]any, 0, len(userIDs)+len(subjects))
-	for _, id := range userIDs {
-		args = append(args, id)
-	}
-	for _, subject := range subjects {
-		args = append(args, subject)
-	}
-	rows, err := app.QueryContext(ctx, `
-		SELECT w.id, w.user_id, w.url, w.secret, e.event
-		FROM webhooks AS w
-		JOIN webhook_events AS e ON e.webhook_id = w.id
-		WHERE w.user_id IN (`+placeholders(len(userIDs))+`)
-		  AND e.event IN (`+placeholders(len(subjects))+`)
-		ORDER BY w.id
-	`, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	for rows.Next() {
-		var hook webhook
-		var event string
-		if err := rows.Scan(&hook.ID, &hook.UserID, &hook.URL, &hook.Secret, &event); err != nil {
-			return nil, err
-		}
-		if hooks[hook.UserID] == nil {
-			hooks[hook.UserID] = map[string][]webhook{}
-		}
-		hooks[hook.UserID][event] = append(hooks[hook.UserID][event], hook)
-	}
-	return hooks, rows.Err()
-}
-
-func publish(ctx context.Context, db *sql.DB, events []outboxEvent, byUser map[int64]map[string][]webhook) error {
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-
-	for _, event := range events {
-		var hooks []webhook
-		if event.Subject == "user.deleted" {
-			hooks = event.Webhooks
-		} else if subscribed := byUser[event.UserID]; subscribed != nil {
-			hooks = subscribed[event.Subject]
-		}
-		for _, hook := range hooks {
-			if _, err := tx.ExecContext(ctx, `
-				INSERT INTO deliveries (outbox_id, webhook_id, user_id, url, secret, subject, payload)
-				VALUES (?, ?, ?, ?, ?, ?, ?)
-				ON CONFLICT (outbox_id, webhook_id) DO NOTHING
-			`, event.ID, hook.ID, hook.UserID, hook.URL, hook.Secret, event.Subject, event.Payload); err != nil {
-				return err
-			}
-		}
-	}
-
-	args := make([]any, len(events))
-	for i, event := range events {
-		args[i] = event.ID
-	}
-	if _, err := tx.ExecContext(ctx, `
-		UPDATE event_outbox
-		SET published_at = CURRENT_TIMESTAMP
-		WHERE published_at IS NULL
-		  AND id IN (`+placeholders(len(events))+`)
-	`, args...); err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
-func placeholders(n int) string {
-	return strings.TrimRight(strings.Repeat("?,", n), ",")
 }

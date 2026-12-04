@@ -4,15 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"path/filepath"
-	"runtime"
 	"testing"
 
-	"github.com/golang-migrate/migrate/v4"
-	_ "github.com/golang-migrate/migrate/v4/database/sqlite"
-	_ "github.com/golang-migrate/migrate/v4/source/file"
-
+	"webhook-delivery-service/internal/migrate"
 	"webhook-delivery-service/internal/relay"
-	"webhook-delivery-service/internal/sqlite"
 )
 
 func TestPollRegistersOneDeliveryPerWebhook(t *testing.T) {
@@ -113,34 +108,12 @@ func TestPollUsesChunkSizeAndDeleteSnapshot(t *testing.T) {
 
 func openDatabase(t *testing.T) *sql.DB {
 	t.Helper()
-	_, file, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("runtime.Caller failed")
-	}
-	root := filepath.Join(filepath.Dir(file), "..", "..", "db")
-	dbPath := filepath.Join(t.TempDir(), "app.db")
-	applyMigrations(t, dbPath, filepath.Join(root, "app", "migrations"))
-
-	db, err := sqlite.Open(dbPath)
+	db, err := migrate.Open(filepath.Join(t.TempDir(), "app.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
 	return db
-}
-
-func applyMigrations(t *testing.T, dbPath, migrations string) {
-	t.Helper()
-	m, err := migrate.New("file://"+migrations, "sqlite://"+dbPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := m.Up(); err != nil {
-		t.Fatal(err)
-	}
-	if srcErr, dbErr := m.Close(); srcErr != nil || dbErr != nil {
-		t.Fatalf("close migrate: source=%v database=%v", srcErr, dbErr)
-	}
 }
 
 func mustExec(t *testing.T, db *sql.DB, query string) {

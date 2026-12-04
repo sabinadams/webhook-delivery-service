@@ -8,16 +8,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"testing"
 
-	"github.com/golang-migrate/migrate/v4"
-	_ "github.com/golang-migrate/migrate/v4/database/sqlite"
-	_ "github.com/golang-migrate/migrate/v4/source/file"
-
 	"webhook-delivery-service/internal/api"
-	"webhook-delivery-service/internal/sqlite"
+	"webhook-delivery-service/internal/migrate"
 )
 
 type user struct {
@@ -171,35 +166,12 @@ func TestUsersAndWebhooks(t *testing.T) {
 
 func newTestServer(t *testing.T) (http.Handler, *sql.DB) {
 	t.Helper()
-
-	_, file, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("runtime.Caller failed")
-	}
-	migrations := filepath.Join(filepath.Dir(file), "..", "..", "db", "app", "migrations")
-	appPath := filepath.Join(t.TempDir(), "app.db")
-	applyMigrations(t, appPath, migrations)
-
-	db, err := sqlite.Open(appPath)
+	db, err := migrate.Open(filepath.Join(t.TempDir(), "app.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
 	return api.NewServer(db), db
-}
-
-func applyMigrations(t *testing.T, dbPath, migrations string) {
-	t.Helper()
-	m, err := migrate.New("file://"+migrations, "sqlite://"+dbPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := m.Up(); err != nil {
-		t.Fatal(err)
-	}
-	if srcErr, dbErr := m.Close(); srcErr != nil || dbErr != nil {
-		t.Fatalf("close migrate: source=%v database=%v", srcErr, dbErr)
-	}
 }
 
 type storedEvent struct {

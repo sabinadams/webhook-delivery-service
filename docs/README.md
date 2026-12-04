@@ -1,6 +1,6 @@
 # Moving to a Kafka broker
 
-The service today follows the [database outbox](database-outbox.md): one SQLite file, one relay, and a `deliveries` table as the webhook queue. That matches a single consumer and a modest poll loop.
+The service today follows the [database outbox](database-outbox.md): one SQLite file, a relay that fills `deliveries`, and a worker that POSTs those rows in chunks. That matches a single consumer and a modest poll loop.
 
 Kafka is the next step if either of these becomes true:
 
@@ -13,14 +13,14 @@ The API would still commit the user change and the outbox row together. A publis
 
 `published_at` is one cursor. The relay is the only reader, and it means "webhook deliveries have been queued." A second poller cannot share that column. It would skip rows the relay already marked, or it would race the relay and duplicate work. An audit log, a search projection, or a billing reaction each need their own place in the stream.
 
-The poll loop has the other limit. The API and the relay share one SQLite file. The relay wakes on a timer, reads a chunk, and writes it back. Latency sits behind `OUTBOX_POLL_INTERVAL`, and throughput sits behind that file. A later worker polling `deliveries` would add a second loop on the same database. A broker replaces both loops with a partitioned log that consumers read at their own pace.
+The poll loop has the other limit. The API, the relay, and the delivery worker share one SQLite file. The relay and the worker each claim a chunk, write it back, and poll again immediately when that chunk was full. Otherwise they wait for the poll interval. Latency and throughput sit behind that file. A broker replaces both loops with a partitioned log that consumers read at their own pace.
 
 ```mermaid
 flowchart TD
     start[A new reaction to a user event] --> only{Is webhook delivery still the only consumer?}
     only -->|Yes| slow{Is polling the outbox or deliveries the bottleneck?}
     only -->|No| kafka[Introduce Kafka]
-    slow -->|No| stay[Keep the database relay]
+    slow -->|No| stay[Keep the database outbox]
     slow -->|Yes| kafka
 ```
 

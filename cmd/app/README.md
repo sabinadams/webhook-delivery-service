@@ -9,7 +9,7 @@ go run ./cmd/migrate
 go run ./cmd/app
 ```
 
-The server listens on `:8080`. `ADDR` changes the listen address, and `APP_DB` changes the database path.
+The server listens on `:8080`. `ADDR` changes the listen address, and `APP_DB` changes the database path. `docker compose up` starts this API on port 8080 after migrating `data/app/app.db`.
 
 Requests and responses use `application/json`. Unknown JSON fields are rejected. Successful deletes return `204` with an empty body. Other errors return:
 
@@ -18,6 +18,8 @@ Requests and responses use `application/json`. Unknown JSON fields are rejected.
 ```
 
 `created_at` is UTC in `YYYY-MM-DD HH:MM:SS`. Deleting a user deletes that user's webhooks.
+
+Creating, updating, or deleting a user also inserts an `event_outbox` row in the same transaction. A delete copies the webhooks subscribed to `user.deleted` onto that event before the webhooks are removed. The [database outbox](../../docs/database-outbox.md) describes how those rows become webhook calls.
 
 ## Health
 
@@ -76,7 +78,7 @@ A webhook is:
 }
 ```
 
-`url` must be an absolute `http` or `https` URL. `secret` is required. `user_id` must refer to an existing user. `events` lists the event names this webhook receives: `user.created`, `user.updated`, and `user.deleted`. At least one is required. Duplicate names are stored once.
+`url` must be an absolute `http` or `https` URL. `secret` is required. `user_id` must refer to an existing user. `events` lists the event names this webhook receives: `user.created`, `user.updated`, and `user.deleted`. At least one is required. Duplicate names are stored once, in sorted order. The delivery worker signs request bodies with `secret`.
 
 ### `POST /webhooks`
 

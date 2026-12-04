@@ -1,7 +1,6 @@
 package api
 
 import (
-	"context"
 	"database/sql"
 	"errors"
 	"net/http"
@@ -26,6 +25,7 @@ type webhookRequest struct {
 	Events []string `json:"events"`
 }
 
+// createWebhook inserts a webhook and its event subscriptions.
 func (s *Server) createWebhook(w http.ResponseWriter, r *http.Request) {
 	req, ok := s.readWebhook(w, r)
 	if !ok {
@@ -59,6 +59,7 @@ func (s *Server) createWebhook(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, hook)
 }
 
+// listWebhooks returns every webhook with its subscribed events.
 func (s *Server) listWebhooks(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.db.QueryContext(r.Context(), `
 		SELECT id, user_id, url, secret, created_at FROM webhooks ORDER BY id
@@ -89,6 +90,7 @@ func (s *Server) listWebhooks(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, hooks)
 }
 
+// getWebhook returns one webhook and its subscribed events.
 func (s *Server) getWebhook(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
@@ -116,6 +118,7 @@ func (s *Server) getWebhook(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, hooks[0])
 }
 
+// updateWebhook replaces a webhook's user, URL, secret, and event subscriptions.
 func (s *Server) updateWebhook(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
@@ -158,6 +161,7 @@ func (s *Server) updateWebhook(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, hook)
 }
 
+// deleteWebhook removes a webhook. Its event rows cascade with it.
 func (s *Server) deleteWebhook(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
@@ -182,6 +186,7 @@ func (s *Server) deleteWebhook(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// readWebhook decodes the body and checks the user, URL, secret, and events.
 func (s *Server) readWebhook(w http.ResponseWriter, r *http.Request) (webhookRequest, bool) {
 	var req webhookRequest
 	if err := decodeJSON(r, &req); err != nil {
@@ -211,6 +216,8 @@ func (s *Server) readWebhook(w http.ResponseWriter, r *http.Request) (webhookReq
 	return req, true
 }
 
+// normalizeEvents keeps known event names, drops duplicates, and sorts them.
+// The second result is an error message, or empty when the list is usable.
 func normalizeEvents(events []string) ([]string, string) {
 	if len(events) == 0 {
 		return nil, "events is required"
@@ -237,103 +244,11 @@ func normalizeEvents(events []string) ([]string, string) {
 	return out, ""
 }
 
+// validWebhookURL reports whether raw is an absolute http or https URL.
 func validWebhookURL(raw string) bool {
 	u, err := url.ParseRequestURI(raw)
 	if err != nil || u.Host == "" {
 		return false
 	}
 	return u.Scheme == "http" || u.Scheme == "https"
-}
-
-func webhooksForEvent(ctx context.Context, tx *sql.Tx, userID int64, event string) ([]webhook, error) {
-	rows, err := tx.QueryContext(ctx, `
-		SELECT w.id, w.user_id, w.url, w.secret, w.created_at
-		FROM webhooks AS w
-		JOIN webhook_events AS e ON e.webhook_id = w.id
-		WHERE w.user_id = ? AND e.event = ?
-		ORDER BY w.id
-	`, userID, event)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	hooks := []webhook{}
-	for rows.Next() {
-		hook, err := scanWebhook(rows)
-		if err != nil {
-			return nil, err
-		}
-		hooks = append(hooks, hook)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return hooks, nil
-}
-
-func scanWebhook(row scanner) (webhook, error) {
-	var hook webhook
-	err := row.Scan(&hook.ID, &hook.UserID, &hook.URL, &hook.Secret, &hook.CreatedAt)
-	hook.Events = []string{}
-	return hook, err
-}
-
-type queryer interface {
-	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
-}
-
-func replaceWebhookEvents(ctx context.Context, tx *sql.Tx, webhookID int64, events []string) error {
-	if _, err := tx.ExecContext(ctx, `DELETE FROM webhook_events WHERE webhook_id = ?`, webhookID); err != nil {
-		return err
-	}
-	for _, event := range events {
-		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO webhook_events (webhook_id, event) VALUES (?, ?)
-		`, webhookID, event); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func attachEvents(ctx context.Context, db queryer, hooks []webhook) error {
-	if len(hooks) == 0 {
-		return nil
-	}
-	index := make(map[int64]int, len(hooks))
-	args := make([]any, len(hooks))
-	for i, hook := range hooks {
-		index[hook.ID] = i
-		args[i] = hook.ID
-		hooks[i].Events = []string{}
-	}
-	rows, err := db.QueryContext(ctx, `
-		SELECT webhook_id, event
-		FROM webhook_events
-		WHERE webhook_id IN (`+placeholders(len(hooks))+`)
-		ORDER BY event
-	`, args...)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-
-	for rows.Next() {
-		var webhookID int64
-		var event string
-		if err := rows.Scan(&webhookID, &event); err != nil {
-			return err
-		}
-		i, ok := index[webhookID]
-		if !ok {
-			continue
-		}
-		hooks[i].Events = append(hooks[i].Events, event)
-	}
-	return rows.Err()
-}
-
-func placeholders(n int) string {
-	return strings.TrimRight(strings.Repeat("?,", n), ",")
 }
